@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>iPharma - Plataforma Entre Clientes e Farmácias</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: #f0f4f8;
+    color: #333;
+    max-width: 390px;
+    min-height: 100vh;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  #app { display: flex; flex-direction: column; min-height: 100vh; }
+  header {
+    background: #1363df;
+    color: #fff;
+    padding: 12px 15px;
+    text-align: center;
+    font-weight: 700;
+    font-size: 1.4rem;
+    user-select: none;
+  }
+  main {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 15px;
+    background: #fff;
+    border-radius: 8px 8px 0 0;
+  }
+  footer {
+    padding: 10px 15px;
+    background: #ddd;
+    text-align: center;
+    font-size: .85rem;
+    border-radius: 0 0 8px 8px;
+  }
+  button, input[type=submit] {
+    background: #1363df;
+    border: none;
+    color: #fff;
+    padding: 10px 15px;
+    font-weight: 600;
+    font-size: 1rem;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color .2s ease;
+  }
+  button:hover, input[type=submit]:hover { background: #0f52c7; }
+  input, select, textarea {
+    width: 100%;
+    padding: 8px 10px;
+    margin: 6px 0 14px;
+    border: 2px solid #ccc;
+    border-radius: 6px;
+    font-size: 1rem;
+  }
+  input:focus, select:focus, textarea:focus {
+    border-color: #1363df;
+    outline: none;
+  }
+  label { font-weight: 600; }
+  .nav-tabs { display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto; }
+  .nav-tabs button {
+    background: #e9efff;
+    color: #1363df;
+    border-radius: 6px;
+    font-weight: 700;
+    padding: 8px 10px;
+    border: none;
+    white-space: nowrap;
+  }
+  .nav-tabs button.active {
+    background: #1363df;
+    color: #fff;
+    box-shadow: 0 2px 6px rgba(19,99,223,.45);
+  }
+  .scrollable {
+    max-height: 360px;
+    overflow-y: auto;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    padding: 8px;
+    background: #fafafa;
+  }
+  .card {
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.1);
+    margin-bottom: 12px;
+    padding: 12px;
+  }
+  .card h4 { margin: 0 0 6px; }
+  .badge {
+    padding: 3px 8px;
+    border-radius: 12px;
+    font-size: .8rem;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+    margin-right: 6px;
+  }
+  .status-pending { background: #f0ad4e; }
+  .status-accepted { background: #5cb85c; }
+  .status-rejected { background: #d9534f; }
+  .status-in-production { background: #0275d8; }
+  .status-shipped { background: #5bc0de; }
+  .status-paid { background: #28a745; }
+  .status-unpaid { background: #dc3545; }
+</style>
+</head>
+<body>
+<div id="app" role="main" aria-label="Aplicativo iPharma - Plataforma entre Clientes e Farmácias">
+  <header>iPharma</header>
+  <main id="main-content"></main>
+  <footer>&copy; 2024 iPharma - Todos os direitos reservados.</footer>
+</div>
+<script>
+(() => {
+  'use strict';
+  const STORAGE_USERS = 'ipharma_users';
+  const STORAGE_SESSION = 'ipharma_session';
+  const STORAGE_RECEIPTS = 'ipharma_receipts';
+  const STORAGE_PROPOSALS = 'ipharma_proposals';
+  const STORAGE_ORDERS = 'ipharma_orders';
+  const STORAGE_REVIEWS = 'ipharma_reviews';
+
+  let currentUser = null;
+  let currentView = 'login';
+
+  const sanitize = (text) => {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  };
+
+  const generateId = (prefix = '') => `${prefix}${Math.random().toString(36).slice(2, 11)}`;
+  const saveJSON = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+  const loadJSON = (key, fallback) => {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  };
+
+  const saveUsers = (v) => saveJSON(STORAGE_USERS, v);
+  const loadUsers = () => loadJSON(STORAGE_USERS, []);
+  const saveSession = (v) => v ? saveJSON(STORAGE_SESSION, v) : localStorage.removeItem(STORAGE_SESSION);
+  const loadSession = () => loadJSON(STORAGE_SESSION, null);
+  const saveReceipts = (v) => saveJSON(STORAGE_RECEIPTS, v);
+  const loadReceipts = () => loadJSON(STORAGE_RECEIPTS, []);
+  const saveProposals = (v) => saveJSON(STORAGE_PROPOSALS, v);
+  const loadProposals = () => loadJSON(STORAGE_PROPOSALS, []);
+  const saveOrders = (v) => saveJSON(STORAGE_ORDERS, v);
+  const loadOrders = () => loadJSON(STORAGE_ORDERS, []);
+  const saveReviews = (v) => saveJSON(STORAGE_REVIEWS, v);
+  const loadReviews = () => loadJSON(STORAGE_REVIEWS, []);
+
+  const fakeHashPassword = (password) => btoa(password);
+  const verifyPassword = (password, hashed) => fakeHashPassword(password) === hashed;
+  const validateEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const validateCardNumber = (number) => /^\d{13,19}$/.test(number.replace(/\s+/g, ''));
+  const validateCVC = (cvc) => /^\d{3,4}$/.test(cvc);
+  function validateExpiry(exp) {
+    if(!/^\d{2}\/\d{2}$/.test(exp)) return false;
+    const [mm, yy] = exp.split('/').map(v => parseInt(v, 10));
+    if(mm < 1 || mm > 12) return false;
+    const now = new Date();
+    const currentYear = now.getFullYear() % 100;
+    const currentMonth = now.getMonth() + 1;
+    return yy > currentYear || (yy === currentYear && mm >= currentMonth);
+  }
+  const notify = (message) => alert(message);
+
+  function initSession() {
+    currentUser = loadSession();
+    if (!currentUser) return currentView = 'login';
+    currentView = ['client', 'pharmacy', 'admin'].includes(currentUser.role) ? currentUser.role : 'login';
+  }
+
+  const clearMain = () => { document.getElementById('main-content').innerHTML = ''; };
+
+  function createInput(id, label, type = 'text', value = '', placeholder = '', required = true) {
+    const wrapper = document.createElement('div');
+    const labelEl = document.createElement('label');
+    labelEl.htmlFor = id;
+    labelEl.textContent = label;
+    wrapper.appendChild(labelEl);
+    const input = document.createElement('input');
+    input.type = type;
+    input.id = id;
+    input.name = id;
+    input.value = value;
+    input.placeholder = placeholder;
+    input.required = required;
+    wrapper.appendChild(input);
+    return wrapper;
+  }
+  function createButton(text, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = text;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function render() {
+    clearMain();
+    switch(currentView) {
+      case 'login': return renderLogin();
+      case 'register': return renderRegister();
+      case 'client': return renderClientPanel();
+      case 'pharmacy': return renderPharmacyPanel();
+      case 'admin': return renderAdminPanel();
+      default: return renderLogin();
+    }
+  }
+
+  function renderLogin() {
+    const main = document.getElementById('main-content');
+    const form = document.createElement('form');
+    form.appendChild(createInput('email', 'E-mail:', 'email', '', 'seu@email.com'));
+    form.appendChild(createInput('password', 'Senha:', 'password'));
+    const loginBtn = document.createElement('input');
+    loginBtn.type = 'submit';
+    loginBtn.value = 'Entrar';
+    form.appendChild(loginBtn);
+    const switchToRegister = createButton('Cadastrar-se', () => { currentView = 'register'; render(); });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const email = form.email.value.trim().toLowerCase();
+      const password = form.password.value;
+      if (!validateEmail(email) || !password) return notify('Credenciais inválidas.');
+      const user = loadUsers().find(u => u.email === email);
+      if (!user) return notify('Usuário não encontrado.');
+      if (user.blocked) return notify('Conta bloqueada pelo administrador.');
+      if (!verifyPassword(password, user.password)) return notify('Senha incorreta.');
+      currentUser = user;
+      saveSession(user);
+      currentView = user.role;
+      render();
+      notify('Login efetuado com sucesso!');
+    });
+    main.append(form, switchToRegister);
+  }
+
+  function renderRegister() {
+    const main = document.getElementById('main-content');
+    const form = document.createElement('form');
+
+    const roleLabel = document.createElement('label');
+    roleLabel.textContent = 'Tipo de usuário:';
+    const roleSelect = document.createElement('select');
+    roleSelect.name = 'role';
+    ['client', 'pharmacy'].forEach(r => {
+      const option = document.createElement('option');
+      option.value = r;
+      option.textContent = r === 'client' ? 'Cliente' : 'Farmácia';
+      roleSelect.appendChild(option);
+    });
+
+    form.append(roleLabel, roleSelect);
+    form.appendChild(createInput('name', 'Nome completo:'));
+    form.appendChild(createInput('email', 'E-mail:', 'email', '', 'seu@email.com'));
+    form.appendChild(createInput('password', 'Senha:', 'password'));
+    form.appendChild(createInput('passwordConfirm', 'Confirmar senha:', 'password'));
+
+    const registerBtn = document.createElement('input');
+    registerBtn.type = 'submit';
+    registerBtn.value = 'Cadastrar';
+    form.appendChild(registerBtn);
+    const backBtn = createButton('Voltar para Login', () => { currentView = 'login'; render(); });
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const { role, name, email, password, passwordConfirm } = form;
+      const cleanName = name.value.trim();
+      const cleanEmail = email.value.trim().toLowerCase();
+      if (!cleanName || !validateEmail(cleanEmail) || !password.value || !passwordConfirm.value) return notify('Preencha corretamente todos os campos.');
+      if (password.value.length < 6) return notify('A senha deve ter pelo menos 6 caracteres.');
+      if (password.value !== passwordConfirm.value) return notify('As senhas não coincidem.');
+      const users = loadUsers();
+      if (users.some(u => u.email === cleanEmail)) return notify('E-mail já cadastrado.');
+      users.push({ id: generateId('u_'), role: role.value, name: sanitize(cleanName), email: cleanEmail, password: fakeHashPassword(password.value), blocked: false });
+      saveUsers(users);
+      notify('Cadastro realizado com sucesso.');
+      currentView = 'login';
+      render();
+    });
+
+    main.append(form, backBtn);
+  }
+
+  function renderTabs(main, tabs, onTabSelect) {
+    const nav = document.createElement('nav');
+    nav.className = 'nav-tabs';
+    tabs.forEach((tab, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = tab.label;
+      if (idx === 0) btn.classList.add('active');
+      btn.addEventListener('click', () => {
+        nav.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        onTabSelect(tab.id);
+      });
+      nav.appendChild(btn);
+    });
+    main.appendChild(nav);
+    return nav;
+  }
+
+  function renderClientPanel() {
+    const main = document.getElementById('main-content');
+    const tabs = [
+      { id: 'send-prescription', label: 'Enviar Receita' },
+      { id: 'proposals', label: 'Propostas' },
+      { id: 'orders', label: 'Status do Pedido' },
+      { id: 'payment', label: 'Pagamento' },
+      { id: 'reviews', label: 'Avaliar Farmácia' },
+      { id: 'logout', label: 'Sair' }
+    ];
+    renderTabs(main, tabs, renderClientSection);
+    const section = document.createElement('section');
+    section.id = 'client-section';
+    main.appendChild(section);
+    renderClientSection('send-prescription');
+  }
+
+  function renderClientSection(sectionId) {
+    const section = document.getElementById('client-section');
+    section.innerHTML = '';
+    const map = {
+      'send-prescription': clientSendPrescription,
+      proposals: clientViewProposals,
+      orders: clientViewOrders,
+      payment: clientPaymentSection,
+      reviews: clientReviewPharmacy,
+      logout: clientLogout
+    };
+    return map[sectionId](section);
+  }
+
+  function clientSendPrescription(container) {
+    const form = document.createElement('form');
+    const descLabel = document.createElement('label');
+    descLabel.textContent = 'Descrição da Receita (customizações):';
+    const desc = document.createElement('textarea');
+    desc.rows = 4; desc.required = true;
+    const fileLabel = document.createElement('label');
+    fileLabel.textContent = 'Upload da Receita (PDF / Imagem):';
+    const file = document.createElement('input');
+    file.type = 'file'; file.accept = '.pdf,image/*'; file.required = true;
+    const preview = document.createElement('div');
+    preview.className = 'card';
+    preview.textContent = 'Preview do arquivo enviado será mostrado aqui.';
+
+    file.addEventListener('change', () => {
+      preview.innerHTML = '';
+      const selected = file.files[0];
+      if(!selected) return;
+      if(selected.type.startsWith('image/')) {
+        const img = document.createElement('img');
+        img.style.maxWidth = '100%';
+        const reader = new FileReader();
+        reader.onload = (e) => { img.src = e.target.result; };
+        reader.readAsDataURL(selected);
+        preview.appendChild(img);
+      } else {
+        preview.textContent = `Arquivo: ${selected.name} (${Math.round(selected.size / 1024)} KB)`;
+      }
+    });
+
+    const submit = document.createElement('input');
+    submit.type = 'submit'; submit.value = 'Enviar Receita';
+    form.append(descLabel, desc, fileLabel, file, preview, submit);
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const selected = file.files[0];
+      if (!desc.value.trim()) return notify('Descrição obrigatória.');
+      if (!selected) return notify('Arquivo obrigatório.');
+      if (!['application/pdf'].includes(selected.type) && !selected.type.startsWith('image/')) return notify('Tipo de arquivo não permitido.');
+      const reader = new FileReader();
+      reader.onload = ({ target }) => {
+        const receipts = loadReceipts();
+        receipts.push({ id: generateId('r_'), clientId: currentUser.id, description: sanitize(desc.value.trim()), fileData: target.result, fileName: selected.name, fileType: selected.type, date: new Date().toISOString(), status: 'pending' });
+        saveReceipts(receipts);
+        notify('Receita enviada com sucesso.');
+        form.reset();
+        preview.textContent = 'Preview do arquivo enviado será mostrado aqui.';
+      };
+      reader.readAsDataURL(selected);
+    });
+
+    container.appendChild(form);
+  }
+
+  function clientViewProposals(container) {
+    const proposals = loadProposals().filter(p => p.clientId === currentUser.id);
+    if (!proposals.length) return container.textContent = 'Nenhuma proposta recebida ainda.';
+    const list = document.createElement('div'); list.className = 'scrollable';
+    proposals.forEach(p => {
+      const card = document.createElement('div'); card.className = 'card';
+      const pharmacy = getUserById(p.pharmacyId)?.name || 'Farmácia removida';
+      card.innerHTML = `<h4>Proposta da Farmácia: ${pharmacy}</h4><p>Preço proposto: R$ ${p.price.toFixed(2)}</p>`;
+      const status = document.createElement('span');
+      status.className = `badge ${p.status === 'accepted' ? 'status-accepted' : 'status-pending'}`;
+      status.textContent = p.status === 'accepted' ? 'Aceita' : 'Pendente';
+      card.appendChild(status);
+      if (p.status === 'pending') card.appendChild(createButton('Aceitar Proposta', () => { acceptProposal(p.id); notify('Proposta aceita com sucesso!'); render(); }));
+      list.appendChild(card);
+    });
+    container.appendChild(list);
+  }
+
+  function clientViewOrders(container) {
+    const orders = loadOrders().filter(o => o.clientId === currentUser.id);
+    if(!orders.length) return container.textContent = 'Você não possui pedidos ainda.';
+    const list = document.createElement('div'); list.className = 'scrollable';
+    orders.forEach(o => {
+      const proposal = getProposalById(o.proposalId);
+      if(!proposal) return;
+      const pharmacy = getUserById(proposal.pharmacyId);
+      const card = document.createElement('div'); card.className = 'card';
+      card.innerHTML = `<h4>Pedido para: ${pharmacy ? pharmacy.name : 'Farmácia removida'}</h4><p>Valor: R$ ${proposal.price.toFixed(2)}</p>`;
+      const sb = document.createElement('span'); sb.className = `badge ${o.status === 'in-production' ? 'status-in-production' : o.status === 'shipped' ? 'status-shipped' : 'status-pending'}`; sb.textContent = o.status;
+      const pb = document.createElement('span'); pb.className = `badge ${o.paymentStatus === 'paid' ? 'status-paid' : 'status-unpaid'}`; pb.textContent = o.paymentStatus === 'paid' ? 'Pago' : 'Não pago';
+      card.prepend(pb); card.prepend(sb);
+      list.appendChild(card);
+    });
+    container.appendChild(list);
+  }
+
+  function clientPaymentSection(container) {
+    const unpaid = loadOrders().filter(o => o.clientId === currentUser.id && o.paymentStatus !== 'paid');
+    if(!unpaid.length) return container.textContent = 'Nenhum pedido pendente para pagamento. Obrigado!';
+    const form = document.createElement('form');
+    const orderSelect = document.createElement('select'); orderSelect.name = 'orderId'; orderSelect.required = true;
+    unpaid.forEach(o => {
+      const proposal = getProposalById(o.proposalId);
+      if(!proposal) return;
+      const pharmacy = getUserById(proposal.pharmacyId);
+      const opt = document.createElement('option');
+      opt.value = o.id;
+      opt.textContent = `${pharmacy ? pharmacy.name : 'Farmácia'} - Pedido #${o.id} - R$${proposal.price.toFixed(2)}`;
+      orderSelect.appendChild(opt);
+    });
+    const l = document.createElement('label'); l.textContent = 'Selecione o pedido a pagar:';
+    form.append(l, orderSelect, createInput('cardNumber', 'Número do Cartão:', 'text', '', 'xxxx xxxx xxxx xxxx'), createInput('expiry', 'Validade (MM/AA):', 'text', '', 'MM/AA'), createInput('cvc', 'CVC:', 'text', '', '123'));
+    const submit = document.createElement('input'); submit.type = 'submit'; submit.value = 'Pagar';
+    form.appendChild(submit);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const { orderId, cardNumber, expiry, cvc } = form;
+      if(!validateCardNumber(cardNumber.value.trim())) return notify('Número de cartão inválido.');
+      if(!validateExpiry(expiry.value.trim())) return notify('Validade inválida ou expirada.');
+      if(!validateCVC(cvc.value.trim())) return notify('CVC inválido.');
+      submit.disabled = true; submit.value = 'Processando...';
+      setTimeout(() => {
+        const orders = loadOrders();
+        const idx = orders.findIndex(o => o.id === orderId.value);
+        if(idx === -1) return notify('Pedido não encontrado.');
+        orders[idx].paymentStatus = 'paid';
+        saveOrders(orders);
+        notify('Pagamento realizado com sucesso!');
+        render();
+      }, 800);
+    });
+    container.appendChild(form);
+  }
+
+  function clientReviewPharmacy(container) {
+    const reviews = loadReviews();
+    const orders = loadOrders().filter(o => o.clientId === currentUser.id && o.status === 'shipped');
+    if(!orders.length) return container.textContent = 'Você não possui pedidos entregues para avaliar.';
+    const form = document.createElement('form');
+    const orderSelect = document.createElement('select'); orderSelect.name = 'orderSelect';
+    orders.forEach(o => {
+      const proposal = getProposalById(o.proposalId);
+      if(!proposal) return;
+      const pharmacy = getUserById(proposal.pharmacyId);
+      const opt = document.createElement('option'); opt.value = o.id; opt.textContent = `${pharmacy ? pharmacy.name : 'Farmácia'} - Pedido ${o.id}`; orderSelect.appendChild(opt);
+    });
+    const rating = document.createElement('select'); rating.name = 'rating'; [1,2,3,4,5].forEach(n=>{const o=document.createElement('option');o.value=n;o.textContent=n;rating.appendChild(o);});
+    const comment = document.createElement('textarea'); comment.name='comment'; comment.rows=3; comment.placeholder='Comentário (opcional)';
+    const submit = document.createElement('input'); submit.type='submit'; submit.value='Enviar Avaliação';
+    form.append(document.createTextNode('Pedido:'), orderSelect, document.createTextNode('Nota:'), rating, comment, submit);
+    form.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const orderId = orderSelect.value;
+      if(reviews.some(r => r.clientId === currentUser.id && r.orderId === orderId)) return notify('Você já avaliou este pedido.');
+      reviews.push({ id: generateId('rev_'), clientId: currentUser.id, orderId, rating: Number(rating.value), comment: sanitize(comment.value), date: new Date().toISOString() });
+      saveReviews(reviews);
+      notify('Avaliação enviada com sucesso.');
+      form.reset();
+    });
+    container.appendChild(form);
+  }
+
+  function clientLogout() { saveSession(null); currentUser = null; currentView = 'login'; render(); }
+
+  function renderPharmacyPanel() {
+    const main = document.getElementById('main-content');
+    const tabs = [{id:'receipts',label:'Receitas'},{id:'send-proposals',label:'Enviar Propostas'},{id:'orders',label:'Pedidos'},{id:'logout',label:'Sair'}];
+    renderTabs(main, tabs, renderPharmacySection);
+    const section = document.createElement('section'); section.id='pharmacy-section'; main.appendChild(section);
+    renderPharmacySection('receipts');
+  }
+
+  function renderPharmacySection(sectionId) {
+    const section = document.getElementById('pharmacy-section'); section.innerHTML='';
+    const map = { receipts: pharmacyViewReceipts, 'send-proposals': pharmacySendProposals, orders: pharmacyUpdateOrders, logout: pharmacyLogout };
+    map[sectionId](section);
+  }
+
+  function pharmacyViewReceipts(container) {
+    const receipts = loadReceipts().filter(r => r.status === 'pending');
+    if(!receipts.length) return container.textContent = 'Nenhuma receita pendente.';
+    const list = document.createElement('div'); list.className='scrollable';
+    receipts.forEach(r => {
+      const client = getUserById(r.clientId);
+      const card = document.createElement('div'); card.className = 'card';
+      card.innerHTML = `<h4>Receita de: ${client ? client.name : 'Cliente removido'}</h4><p>${r.description}</p>`;
+      const link = document.createElement('a'); link.href = r.fileData; link.target = '_blank'; link.rel='noopener noreferrer'; link.textContent=`Abrir arquivo: ${r.fileName}`;
+      card.appendChild(link); list.appendChild(card);
+    });
+    container.appendChild(list);
+  }
+
+  function pharmacySendProposals(container) {
+    const all = loadProposals();
+    const acceptedReceiptIds = all.filter(p => p.status === 'accepted').map(p => p.receiptId);
+    const receipts = loadReceipts().filter(r => !acceptedReceiptIds.includes(r.id));
+    if(!receipts.length) return container.textContent = 'Nenhuma receita disponível para propor.';
+    const form = document.createElement('form');
+    const select = document.createElement('select'); select.name='receiptId';
+    receipts.forEach(r=>{const c=getUserById(r.clientId);const o=document.createElement('option');o.value=r.id;o.textContent=`${c ? c.name : 'Cliente'} - ${r.description.slice(0,30)}`;select.appendChild(o);});
+    form.append(document.createTextNode('Receita para propor:'), select, createInput('price', 'Preço da proposta (R$):', 'number', '', 'Ex: 120.00'));
+    form.price.min = 1; form.price.step = '0.01';
+    const submit = document.createElement('input'); submit.type='submit'; submit.value='Enviar Proposta'; form.appendChild(submit);
+    form.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const receiptId = select.value;
+      const price = Number(form.price.value);
+      if(!receiptId || !price || price <= 0) return notify('Dados inválidos para proposta.');
+      const proposals = loadProposals();
+      if(proposals.some(p => p.receiptId === receiptId && p.pharmacyId === currentUser.id)) return notify('Você já enviou proposta para esta receita.');
+      proposals.push({ id: generateId('prop_'), receiptId, clientId: getReceiptById(receiptId)?.clientId || null, pharmacyId: currentUser.id, price, status: 'pending' });
+      saveProposals(proposals); notify('Proposta enviada com sucesso!'); render();
+    });
+    container.appendChild(form);
+  }
+
+  function pharmacyUpdateOrders(container) {
+    const orders = loadOrders().filter(o => getProposalById(o.proposalId)?.pharmacyId === currentUser.id);
+    if(!orders.length) return container.textContent = 'Nenhum pedido para atualização.';
+    const list = document.createElement('div'); list.className = 'scrollable';
+    orders.forEach(o => {
+      const client = getUserById(o.clientId);
+      const card = document.createElement('div'); card.className='card';
+      card.innerHTML = `<h4>Pedido do cliente: ${client ? client.name : 'Cliente removido'}</h4>`;
+      const select = document.createElement('select');
+      ['pending', 'in-production', 'shipped'].forEach(s=>{const opt=document.createElement('option');opt.value=s;opt.textContent=s;opt.selected=o.status===s;select.appendChild(opt);});
+      const save = createButton('Salvar', ()=>{o.status = select.value; saveOrders(loadOrders().map(ord => ord.id === o.id ? o : ord)); notify('Status atualizado.'); render();});
+      card.append(select, save); list.appendChild(card);
+    });
+    container.appendChild(list);
+  }
+  function pharmacyLogout() { saveSession(null); currentUser = null; currentView = 'login'; render(); }
+
+  function renderAdminPanel() {
+    const main = document.getElementById('main-content');
+    const tabs = [{id:'users',label:'Usuários'},{id:'pharmacies',label:'Farmácias'},{id:'proposals',label:'Propostas'},{id:'logout',label:'Sair'}];
+    renderTabs(main, tabs, renderAdminSection);
+    const section = document.createElement('section'); section.id='admin-section'; main.appendChild(section);
+    renderAdminSection('users');
+  }
+  function renderAdminSection(sectionId) {
+    const section = document.getElementById('admin-section'); section.innerHTML='';
+    ({ users: adminViewUsers, pharmacies: adminViewPharmacies, proposals: adminViewProposals, logout: adminLogout })[sectionId](section);
+  }
+
+  function adminViewUsers(container) {
+    const users = loadUsers();
+    if(!users.length) return container.textContent = 'Nenhum usuário cadastrado.';
+    const list = document.createElement('div'); list.className='scrollable';
+    users.forEach(u => {
+      const card = document.createElement('div'); card.className='card';
+      card.innerHTML = `<h4>${u.name}</h4><p>E-mail: ${u.email}</p><p>Status: ${u.blocked ? 'Bloqueado' : 'Ativo'}</p>`;
+      card.appendChild(createButton(u.blocked ? 'Desbloquear' : 'Bloquear', () => { u.blocked = !u.blocked; saveUsers(users); render(); }));
+      card.appendChild(createButton('Excluir usuário', () => { if(confirm('Confirmar exclusão?')) { saveUsers(users.filter(x => x.id !== u.id)); render(); }}));
+      list.appendChild(card);
+    });
+    container.appendChild(list);
+  }
+
+  function adminViewPharmacies(container) {
+    const users = loadUsers().filter(u => u.role === 'pharmacy');
+    if(!users.length) return container.textContent = 'Nenhuma farmácia cadastrada.';
+    const list = document.createElement('div'); list.className='scrollable';
+    users.forEach(u => {
+      const card = document.createElement('div'); card.className='card';
+      card.innerHTML = `<h4>${u.name}</h4><p>E-mail: ${u.email}</p>`;
+      card.appendChild(createButton(u.blocked ? 'Desbloquear' : 'Bloquear', () => {
+        const all = loadUsers();
+        const updated = all.map(user => user.id === u.id ? { ...user, blocked: !user.blocked } : user);
+        saveUsers(updated);
+        render();
+      }));
+      list.appendChild(card);
+    });
+    container.appendChild(list);
+  }
+
+  function adminViewProposals(container) {
+    const proposals = loadProposals();
+    if(!proposals.length) return container.textContent='Nenhuma proposta enviada.';
+    const list = document.createElement('div'); list.className='scrollable';
+    proposals.forEach(p => {
+      const client = getUserById(p.clientId);
+      const pharmacy = getUserById(p.pharmacyId);
+      const card = document.createElement('div'); card.className='card';
+      card.innerHTML = `<h4>Proposta de ${pharmacy ? pharmacy.name : 'Farmácia removida'}</h4><p>Cliente: ${client ? client.name : 'Cliente removido'}</p><p>Preço: R$ ${p.price.toFixed(2)}</p><p>Status: ${p.status}</p>`;
+      list.appendChild(card);
+    });
+    container.appendChild(list);
+  }
+  function adminLogout() { saveSession(null); currentUser = null; currentView = 'login'; render(); }
+
+  const getUserById = (id) => loadUsers().find(u => u.id === id) || null;
+  const getReceiptById = (id) => loadReceipts().find(r => r.id === id) || null;
+  const getProposalById = (id) => loadProposals().find(p => p.id === id) || null;
+
+  function acceptProposal(proposalId) {
+    const proposals = loadProposals();
+    const proposal = proposals.find(p => p.id === proposalId);
+    if(!proposal) return;
+    proposals.forEach(p => { if(p.receiptId === proposal.receiptId) p.status = p.id === proposalId ? 'accepted' : 'rejected'; });
+    saveProposals(proposals);
+    const orders = loadOrders();
+    if (!orders.some(o => o.proposalId === proposalId)) {
+      orders.push({ id: generateId('order_'), proposalId, clientId: proposal.clientId, status: 'pending', paymentStatus: 'unpaid' });
+      saveOrders(orders);
+    }
+  }
+
+  function seedDemoData() {
+    if(loadUsers().length) return;
+    saveUsers([
+      { id: 'admin01', role: 'admin', name: 'Administrador iPharma', email: 'admin@ipharma.com', password: fakeHashPassword('admin123'), blocked: false },
+      { id: 'client01', role: 'client', name: 'Cliente Exemplo', email: 'cliente@exemplo.com', password: fakeHashPassword('cliente123'), blocked: false },
+      { id: 'pharmacy01', role: 'pharmacy', name: 'Farmácia Exemplo', email: 'farmacia@exemplo.com', password: fakeHashPassword('farmacia123'), blocked: false }
+    ]);
+  }
+
+  function start() { seedDemoData(); initSession(); render(); }
+  document.addEventListener('DOMContentLoaded', start);
+})();
+</script>
+</body>
+</html>
